@@ -3,7 +3,6 @@
 # -> Swagger : http://localhost:8084/swagger-ui.html
 #
 # Sécurité désactivée ici (pas de Keycloak) : utiliser l'en-tête X-User-Id pour simuler un utilisateur.
-# Pour le docker-compose GLOBAL de l'équipe, voir docs/docker-compose-equipe.yml
 
 services:
   postgres-aide-don:

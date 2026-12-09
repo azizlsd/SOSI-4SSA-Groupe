@@ -43,7 +43,6 @@ mvn spring-boot:run
 mvn spring-boot:run -Dspring-boot.run.arguments="--sosi.security.enabled=false --sosi.messaging.enabled=false"
 ```
 
-**C. Avec toute l'équipe** : voir `docs/integration-equipe.md` et `docs/docker-compose-equipe.yml`.
 
 **Tests unitaires** : `mvn test`
 
