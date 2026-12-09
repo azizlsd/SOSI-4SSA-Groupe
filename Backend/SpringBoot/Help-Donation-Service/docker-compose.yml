@@ -1,0 +1,61 @@
+# Lancement AUTONOME du microservice Aide & Don (pour le tester seul) :
+#   docker compose up --build
+# -> Swagger : http://localhost:8084/swagger-ui.html
+#
+# Sécurité désactivée ici (pas de Keycloak) : utiliser l'en-tête X-User-Id pour simuler un utilisateur.
+# Pour le docker-compose GLOBAL de l'équipe, voir docs/docker-compose-equipe.yml
+
+services:
+  postgres-aide-don:
+    image: postgres:16-alpine
+    container_name: postgres-aide-don
+    environment:
+      POSTGRES_DB: sosi_aide_don
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - aide-don-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sosi_aide_don"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: bitnami/kafka:3.7
+    container_name: kafka-aide-don
+    environment:
+      KAFKA_CFG_NODE_ID: 1
+      KAFKA_CFG_PROCESS_ROLES: broker,controller
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    ports:
+      - "9092:9092"
+
+  aide-don-service:
+    build: .
+    container_name: aide-don-service
+    depends_on:
+      postgres-aide-don:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres-aide-don:5432/sosi_aide_don
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SECURITY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+    ports:
+      - "8084:8084"
+
+volumes:
+  aide-don-data:

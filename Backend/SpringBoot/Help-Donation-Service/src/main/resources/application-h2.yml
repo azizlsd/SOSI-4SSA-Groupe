@@ -1,0 +1,21 @@
+# Profil "h2" : démo rapide SANS PostgreSQL (base en mémoire, effacée à l'arrêt).
+# La vraie configuration du projet reste PostgreSQL (application.yml).
+spring:
+  datasource:
+    url: jdbc:h2:mem:sosi_aide_don;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+# En démo locale : pas de Keycloak, Kafka, Eureka ni Config Server
+sosi:
+  security:
+    enabled: false
+  kafka:
+    enabled: false
+eureka:
+  client:
+    enabled: false

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Fiche — aide-don-service</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2933; margin: 0; padding: 24px; background: #f4f5f7; font-size: 13.5px; line-height: 1.45; }
+  .page { max-width: 820px; margin: 0 auto; background: #fff; padding: 28px 32px; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { margin: 0; font-size: 24px; color: #b42335; }
+  .sub { color: #5f6b7a; margin: 2px 0 18px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #f1c7cc; color: #b42335; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .box { background: #fbf6f6; border-left: 4px solid #b42335; padding: 10px 12px; border-radius: 6px; }
+  .box b { display: block; margin-bottom: 2px; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 5px 8px; border-bottom: 1px solid #eceff2; vertical-align: top; }
+  td:first-child { font-weight: 600; white-space: nowrap; width: 34%; }
+  .flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; }
+  .flow span { background: #eef2f7; padding: 5px 10px; border-radius: 5px; }
+  .flow i { color: #b42335; font-style: normal; }
+  .key { background: #b42335; color: #fff; padding: 12px 14px; border-radius: 8px; font-size: 14px; margin-top: 18px; }
+  .key b { display: block; margin-bottom: 4px; }
+  code { background: #eef2f7; padding: 1px 5px; border-radius: 3px; font-size: 12.5px; }
+  @media print { body { background: #fff; padding: 0; } .page { box-shadow: none; padding: 0; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>aide-don-service</h1>
+  <div class="sub">Microservice SOS &amp; Don de sang / d'organes · port <b>8084</b> · Swagger : <code>localhost:8084/swagger-ui.html</code></div>
+
+  <h2>Ce qu'il fait</h2>
+  <div class="grid">
+    <div class="box"><b>🆘 SOS</b>La personne appuie sur le bouton : sa position GPS est enregistrée et ses contacts d'urgence sont prévenus.</div>
+    <div class="box"><b>🩸 Don</b>Des donneurs s'inscrivent, quelqu'un publie une demande et le service trouve les donneurs compatibles de sa région, plus les centres les plus proches.</div>
+  </div>
+
+  <h2>Les 5 tables</h2>
+  <table>
+    <tr><td>Urgence</td><td>Le SOS : date, heure, position, statut</td></tr>
+    <tr><td>ContactUrgence</td><td>Les personnes à prévenir</td></tr>
+    <tr><td>Donneur</td><td>Nom, âge, groupe sanguin, région, dernier don</td></tr>
+    <tr><td>DemandeDon</td><td>Demande de sang ou d'organe, liée à un centre</td></tr>
+    <tr><td>CentreDon</td><td>Les centres de transfusion (avec GPS)</td></tr>
+  </table>
+
+  <h2>Organisation du code</h2>
+  <div class="flow">
+    <span>Controller</span><i>→</i><span>Service</span><i>→</i><span>Repository</span><i>→</i><span>Base de données</span>
+  </div>
+  <div style="margin-top:6px;color:#5f6b7a">reçoit la requête · applique les règles · parle à la base · garde les données</div>
+
+  <h2>Ce que j'ai utilisé</h2>
+  <table>
+    <tr><td>Spring Boot + Java 17</td><td>Le microservice lui-même</td></tr>
+    <tr><td>JPA + MySQL / PostgreSQL</td><td>Enregistrer les données dans ma propre base</td></tr>
+    <tr><td>Swagger</td><td>Tester l'API dans le navigateur</td></tr>
+    <tr><td>Keycloak</td><td>Connexion et rôles : seul l'ADMIN gère les centres et voit les statistiques</td></tr>
+    <tr><td>Eureka</td><td>L'annuaire où mon service s'inscrit pour être trouvé</td></tr>
+    <tr><td>Config Server</td><td>Configuration centralisée pour toute l'équipe</td></tr>
+    <tr><td>OpenFeign</td><td>Demande le nom de l'utilisateur au User Service</td></tr>
+    <tr><td>Circuit Breaker</td><td>Si le User Service est en panne, le SOS part quand même</td></tr>
+    <tr><td>Kafka</td><td>Envoie les messages « SOS déclenché » et « nouvelle demande » au service de notifications</td></tr>
+    <tr><td>Docker</td><td>Lance le service, la base et Kafka avec une seule commande</td></tr>
+    <tr><td>JUnit + Mockito</td><td>16 tests qui vérifient les règles</td></tr>
+  </table>
+
+  <h2>Mes règles métier</h2>
+  <ul>
+    <li><b>Compatibilité du sang :</b> O- donne à tout le monde, AB+ reçoit de tout le monde.</li>
+    <li><b>56 jours</b> minimum entre deux dons de sang.</li>
+    <li>Demande de <b>sang</b> : un groupe sanguin est obligatoire. Demande d'<b>organe</b> : un type d'organe est obligatoire.</li>
+    <li><b>Étapes du SOS :</b> en attente → en cours → traité (ou annulé).</li>
+    <li><b>Centres proches :</b> la distance est calculée avec les coordonnées GPS.</li>
+  </ul>
+
+  <div class="key">
+    <b>La phrase à retenir</b>
+    « Mon service gère les SOS et les dons. Il a sa propre base, il est sécurisé par Keycloak, il s'inscrit dans Eureka, il parle au User Service avec Feign et il envoie des messages avec Kafka. »
+  </div>
+
+</div>
+</body>
+</html>

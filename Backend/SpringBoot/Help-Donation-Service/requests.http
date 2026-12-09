@@ -1,0 +1,54 @@
+### Tests rapides (IntelliJ HTTP Client / extension REST Client de VS Code)
+### Mode sans sécurité : X-User-Id simule l'utilisateur. Avec Keycloak : remplacer par
+### Authorization: Bearer <token>
+
+@base = http://localhost:8084/api/aide-don
+
+### 1. Ajouter un contact d'urgence
+POST {{base}}/contacts
+Content-Type: application/json
+X-User-Id: ons
+
+{ "nom": "Maman", "lien": "mère", "telephone": "+216 22 333 444", "email": "maman@example.com" }
+
+### 2. Déclencher un SOS (avec position GPS)
+POST {{base}}/urgences
+Content-Type: application/json
+X-User-Id: ons
+
+{ "message": "Chute, besoin d'aide", "latitude": 36.8065, "longitude": 10.1815 }
+
+### 3. Annuler mon SOS (fausse alerte)
+PATCH {{base}}/urgences/1/statut
+Content-Type: application/json
+X-User-Id: ons
+
+{ "statut": "ANNULEE" }
+
+### 4. Centres de don les plus proches
+GET {{base}}/centres/proches?lat=36.85&lon=10.19&rayonKm=20
+
+### 5. M'inscrire comme donneur
+POST {{base}}/donneurs/moi
+Content-Type: application/json
+X-User-Id: ons
+
+{ "nom": "Ben", "prenom": "Ons", "age": 22, "telephone": "+216 20 111 222",
+  "groupeSanguin": "A_POS", "region": "Tunis", "donneurOrgane": true }
+
+### 6. Demande de sang A+ urgente à Tunis -> alerte les donneurs compatibles (O-, O+, A-, A+)
+POST {{base}}/demandes
+Content-Type: application/json
+X-User-Id: patient1
+
+{ "typeDemande": "SANG", "region": "Tunis", "groupeSanguin": "A_POS", "urgence": "CRITIQUE", "idCentre": 1 }
+
+### 7. Demandes ouvertes à Tunis (plus urgentes d'abord)
+GET {{base}}/demandes?statut=OUVERTE&region=Tunis
+
+### 8. Donneurs compatibles
+GET {{base}}/donneurs/compatibles?groupe=AB_NEG&region=Tunis
+X-User-Id: ons
+
+### 9. Statistiques
+GET {{base}}/statistiques
