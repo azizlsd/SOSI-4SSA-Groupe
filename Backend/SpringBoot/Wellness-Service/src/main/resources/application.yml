@@ -1,0 +1,108 @@
+# =====================================================================
+#  SOSI - wellness-service (bien-être)
+#  Chaque valeur peut être surchargée par une variable d'environnement
+#  (Docker) ou par le Config Server (fichier wellness-service.yml).
+# =====================================================================
+server:
+  port: ${SERVER_PORT:8086}
+
+spring:
+  application:
+    name: wellness-service
+
+  # Sans profil actif => profil "mysql" (local : MySQL XAMPP port 3308, sans Keycloak/RabbitMQ/Eureka).
+  # Démo sans aucune base : --spring.profiles.active=h2
+  # Avec l'équipe / Docker : SPRING_PROFILES_ACTIVE=prod => PostgreSQL + sécurité + RabbitMQ + Eureka.
+  profiles:
+    default: mysql
+
+  # ---- Config Server (optionnel : le service démarre même s'il est absent) ----
+  config:
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+
+  # ---- Base de données PostgreSQL (une base dédiée à ce microservice) ----
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/sosi_bien_etre}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+
+  # ---- Sécurité : Keycloak ----
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8080/realms/sosi}
+
+  # ---- RabbitMQ (communication asynchrone) ----
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    # ne pas bloquer longtemps une requête HTTP si RabbitMQ est éteint
+    connection-timeout: 3s
+
+  # ---- Communication inter-services : OpenFeign + Circuit Breaker ----
+  cloud:
+    openfeign:
+      circuitbreaker:
+        enabled: true
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 3000
+    circuitbreaker:
+      resilience4j:
+        # exécuter l'appel dans le même thread pour garder le token JWT (propagation)
+        disable-time-limiter: true
+
+# ---- Eureka ----
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+# ---- Actuator ----
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+
+# ---- Swagger ----
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+# ---- Paramètres propres au service ----
+sosi:
+  security:
+    # false = tests locaux sans Keycloak (en-tête X-User-Id pour simuler un utilisateur)
+    enabled: ${SECURITY_ENABLED:true}
+  messaging:
+    # false = pas d'envoi RabbitMQ (tests locaux sans broker)
+    enabled: ${MESSAGING_ENABLED:true}
+  clients:
+    user-service:
+      # nom du User Service dans Eureka + endpoint "utilisateur par id Keycloak" : à aligner avec l'équipe
+      name: ${USER_SERVICE_NAME:user-service}
+      path: /api/users/keycloak/{keycloakId}
+
+logging:
+  level:
+    com.sosi.bienetre: INFO

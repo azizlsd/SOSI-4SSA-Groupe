@@ -1,0 +1,53 @@
+# Lancement AUTONOME du microservice Bien-être (pour le tester seul) :
+#   docker compose up --build
+# -> Swagger : http://localhost:8086/swagger-ui.html
+#
+# Sécurité désactivée ici (pas de Keycloak) : utiliser l'en-tête X-User-Id pour simuler un utilisateur.
+
+services:
+  postgres-bien-etre:
+    image: postgres:16-alpine
+    container_name: postgres-bien-etre
+    environment:
+      POSTGRES_DB: sosi_bien_etre
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - bien-etre-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sosi_bien_etre"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq-bien-etre
+    ports:
+      - "5672:5672"     # messages
+      - "15672:15672"   # interface web (guest / guest)
+
+  wellness-service:
+    build: .
+    container_name: wellness-service
+    depends_on:
+      postgres-bien-etre:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres-bien-etre:5432/sosi_bien_etre
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      RABBITMQ_HOST: rabbitmq
+      SECURITY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+    ports:
+      - "8086:8086"
+
+volumes:
+  bien-etre-data:

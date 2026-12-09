@@ -1,0 +1,27 @@
+# Profil "h2" : démo rapide SANS PostgreSQL (base en mémoire, effacée à l'arrêt).
+# La vraie configuration du projet reste PostgreSQL (application.yml).
+spring:
+  datasource:
+    url: jdbc:h2:mem:sosi_bien_etre;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+# En démo locale : pas de Keycloak, RabbitMQ, Eureka ni Config Server
+sosi:
+  security:
+    enabled: false
+  messaging:
+    enabled: false
+eureka:
+  client:
+    enabled: false
+
+# RabbitMQ n'est pas lancé en local : on ne le compte pas dans /actuator/health
+management:
+  health:
+    rabbit:
+      enabled: false
