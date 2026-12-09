@@ -9,8 +9,8 @@ Microservice du projet **SOSI** (application de gestion de la santé et du bien-
 - Gestion des **cycles** menstruels (création, consultation, modification, suppression).
 - Gestion des **symptômes** rattachés à un cycle (type, intensité de 1 à 10, date d'observation).
 - **Calcul de la prédiction** d'un cycle : prochaines règles, ovulation, période fertile.
-- Envoi d'**événements asynchrones** (RabbitMQ) vers les services Bien-être et Médicaux.
-- Appel **synchrone** (OpenFeign) vers le service Traitements pour proposer des conseils selon le symptôme.
+- Envoi d'**événements asynchrones** (RabbitMQ) : alerte de symptôme intense et prédiction calculée.
+- Appels **synchrones** (OpenFeign) vers le service **Aide/Don** pour consulter les centres de don.
 - Documentation interactive **Swagger / OpenAPI**.
 
 ### Règles de calcul de la prédiction
@@ -28,18 +28,16 @@ Microservice du projet **SOSI** (application de gestion de la santé et du bien-
 ```mermaid
 flowchart LR
     FE[Frontend] -->|port 8087| GW[API Gateway]
-    KC[(Keycloak<br/>realm sosi)] -. JWT .-> GW
+    KC[(Keycloak<br/>realm sosi :8180)] -. JWT .-> GW
     GW -->|lb://cycle-service| CY[Cycle Service<br/>:8091]
     CY --- DB[(MySQL<br/>cycle_db)]
-    CY -. enregistrement .-> EU[Eureka]
+    CY -. enregistrement .-> EU[Eureka :8761]
 
-    CY -->|Feign GET /api/traitements| TR[Traitements-et-médicaments]
-    BE[Bien-être] -->|Feign GET /api/cycles/id/prediction| CY
+    CY -->|Feign: centres de don| AD[Aide/Don<br/>:8084]
 
-    CY ==>|predictionQueue| MQ{{RabbitMQ}}
-    CY ==>|symptomeQueue| MQ
-    MQ ==> BE
-    MQ ==> ME[Médicaux]
+    CY ==>|symptomeQueue| MQ{{RabbitMQ}}
+    CY ==>|predictionQueue| MQ
+    MQ ==> ME[Médicaux<br/>:8085]
 ```
 
 | Information | Valeur |
@@ -72,7 +70,7 @@ Le frontend ne doit appeler **que la Gateway (port 8087)**, jamais le port 8091 
 
 ## 4. Modèle de données
 
-Les entités ne contiennent **que des identifiants** vers les autres services (pas de relation JPA entre services).
+Les entités ne contiennent **que des identifiants** vers les autres services (pas de relation JPA entre services). Chaque service possède sa propre base de données.
 
 ### `Cycle`
 | Champ | Type | Contrainte |
@@ -125,7 +123,13 @@ URL de base : `http://localhost:8087` (via la Gateway) ou `http://localhost:8091
 | GET | `/api/symptomes/{id}` | Détail d'un symptôme | 200, 404 |
 | POST | `/api/symptomes` | Créer un symptôme | 201, 400, 404 |
 | DELETE | `/api/symptomes/{id}` | Supprimer un symptôme | 204, 404 |
-| GET | `/api/symptomes/{id}/conseils` | Traitements conseillés (appel Feign) | 200, 503 |
+
+### Centres de don (appels vers Aide/Don par OpenFeign)
+| Méthode | URL | Description | Codes |
+|---|---|---|---|
+| GET | `/api/symptomes/centres` | Liste des centres de don | 200 |
+| GET | `/api/symptomes/centres/{id}` | Détail d'un centre | 200 |
+| GET | `/api/symptomes/centres/region/{region}` | Centres d'une région | 200 |
 
 ### Exemple
 
@@ -144,22 +148,28 @@ POST /api/cycles
 
 ### 6.1 Synchrone — OpenFeign
 
-| Sens | Appel | Réponse |
+| Sens | Appel côté Aide/Don | État |
 |---|---|---|
-| **Cycle → Traitements-et-médicaments** | `GET /api/traitements?symptome={type}` | `[{ "id", "nom", "description" }]` |
-| **Bien-être → Cycle** | `GET /api/cycles/{id}/prediction` | prédiction du cycle |
+| **Cycle → Aide/Don** | `GET /api/aide-don/centres` | testé (200) |
+| **Cycle → Aide/Don** | `GET /api/aide-don/centres/{id}` | testé (200) |
+| **Cycle → Aide/Don** | `GET /api/aide-don/centres?region=` | testé (200) |
 
-Dans ce service : interface `TraitementClient` (`@FeignClient`), DTO `TraitementDto`, utilisation dans `ConseilService` puis `ConseilController`.
-Gestion des erreurs : `404` du fournisseur → liste vide, service indisponible → `503`. Timeouts : connexion 2 s, lecture 5 s.
+Dans ce service : interface `AideDonClient` (`@FeignClient`), logique dans `CentreService`, exposition par `CentreController`.
+Le nom Eureka du service appelé est configurable : `clients.aide.name` (défaut `aide-don-service`).
+Timeouts : connexion 2 s, lecture 5 s.
+
+Ce service expose aussi `GET /api/cycles/{id}/prediction`, utilisable par les autres services.
 
 ### 6.2 Asynchrone — RabbitMQ
 
 | Queue | Envoyée quand | Consommateur | Contenu JSON |
 |---|---|---|---|
-| `predictionQueue` | une prédiction est calculée | **Bien-être** | `{ cycleId, utilisatriceId, dateProchaineMenstruation, dateOvulation }` |
-| `symptomeQueue` | un symptôme a une intensité ≥ 8 | **Médicaux** | `{ cycleId, utilisatriceId, type, intensite, dateObservation }` |
+| `symptomeQueue` | un symptôme a une intensité ≥ 8 | **Médicaux** (testé) | `{ cycleId, utilisatriceId, type, intensite, dateObservation }` |
+| `predictionQueue` | une prédiction est calculée | **Médicaux** (testé en local) ou Bien-être | `{ cycleId, utilisatriceId, dateProchaineMenstruation, dateOvulation }` |
 
-Les messages sont envoyés au format JSON via `RabbitTemplate`. Si RabbitMQ est indisponible, l'erreur est journalisée et la requête REST aboutit quand même.
+Les messages sont envoyés au format JSON via `RabbitTemplate`. Les queues sont **durables**. Si RabbitMQ est indisponible, l'erreur est journalisée et la requête REST aboutit quand même.
+
+> Si deux services lisent la même queue, ils se partagent les messages : un seul service doit consommer chaque queue.
 
 ---
 
@@ -169,6 +179,7 @@ La sécurité est appliquée par l'**API Gateway** (resource server OAuth2 / JWT
 
 | Élément | Valeur |
 |---|---|
+| Keycloak | `http://localhost:8180` |
 | Realm | `sosi` |
 | Client | `api-gateway` |
 | Rôles | `user`, `admin` |
@@ -177,6 +188,7 @@ La sécurité est appliquée par l'**API Gateway** (resource server OAuth2 / JWT
 |---|---|---|
 | Lecture (GET) | autorisée | autorisée |
 | Création / modification / suppression | **403** | autorisée |
+| Sans token | **401** | **401** |
 
 Obtenir un token (exemple) :
 
@@ -204,7 +216,7 @@ Toutes les valeurs ont un défaut pour le développement local et peuvent être 
 | `RABBITMQ_USER` | `guest` | utilisateur RabbitMQ |
 | `RABBITMQ_PASSWORD` | `guest` | mot de passe RabbitMQ |
 
-Le nom Eureka du service Traitements est configurable : `clients.traitements.name` (défaut `treatments-medications-service`).
+Le nom Eureka du service Aide/Don est configurable : `clients.aide.name` (défaut `aide-don-service`).
 
 ---
 
@@ -217,8 +229,9 @@ Java 21, Maven, MySQL, RabbitMQ (avec Erlang) et un serveur Eureka démarré.
 1. MySQL
 2. RabbitMQ
 3. Eureka Server (`http://localhost:8761`)
-4. **Cycle Service**
-5. API Gateway (`http://localhost:8087`)
+4. Keycloak (`http://localhost:8180`)
+5. **Cycle Service**, puis Aide/Don et Médicaux
+6. API Gateway (`http://localhost:8087`)
 
 ### En local
 ```bash
@@ -238,18 +251,18 @@ docker run -p 8091:8091 \
 
 ## 10. Tests
 
-Tests réalisés manuellement avec **Swagger** et **Postman** :
+Tests réalisés avec **Swagger** (service seul) et **Postman** (via la Gateway, avec un token Keycloak) :
 
-| Test | Résultat attendu |
+| Test | Résultat |
 |---|---|
 | Créer un cycle, un symptôme, calculer la prédiction | 201 |
 | Symptôme sur un cycle inexistant | 404 |
-| Symptôme d'intensité 9 | message dans `symptomeQueue` |
-| Calcul de prédiction | message dans `predictionQueue` |
-| Via la Gateway, sans token | 401 |
-| Via la Gateway, rôle `user`, `POST` | 403 |
-| Via la Gateway, rôle `admin`, `POST` | 201 |
-| `GET /api/symptomes/{id}/conseils` sans service Traitements | 503 |
+| `POST /api/symptomes` (intensité 9) via la Gateway, token `admin` | 201 + ligne `ALERTE symptome intense` dans la console de Médicaux |
+| `GET /api/symptomes/centres` via la Gateway | 200 (appel Feign vers Aide/Don) |
+| `GET /api/symptomes/centres/region/Tunis` | 200, un seul centre |
+| `GET` via la Gateway sans token | **401** |
+| `POST` via la Gateway avec le rôle `user` | **403** |
+| `POST` via la Gateway avec le rôle `admin` | **201** |
 
 ---
 
@@ -263,14 +276,14 @@ Menstrual-Cycle-Service/
 └── src/main/
     ├── java/com/esprit/microservice/cycle_service/
     │   ├── CycleServiceApplication.java
-    │   ├── client/        TraitementClient (Feign)
+    │   ├── client/        AideDonClient (Feign)
     │   ├── config/        RabbitConfig
-    │   ├── controller/    CycleController, SymptomeController, ConseilController
-    │   ├── dto/           TraitementDto
+    │   ├── controller/    CycleController, SymptomeController, CentreController
+    │   ├── dto/           DTO des centres de don
     │   ├── entity/        Cycle, Symptome, PredictionCycle
     │   ├── event/         PredictionCalculeeEvent, SymptomeIntenseEvent
     │   ├── repository/    CycleRepository, SymptomeRepository, PredictionCycleRepository
-    │   └── service/       CycleService, SymptomeService, ConseilService
+    │   └── service/       CycleService, SymptomeService, CentreService
     └── resources/
         └── application.properties
 ```
