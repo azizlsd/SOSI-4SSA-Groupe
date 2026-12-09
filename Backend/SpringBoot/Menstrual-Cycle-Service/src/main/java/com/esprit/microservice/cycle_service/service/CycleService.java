@@ -1,9 +1,14 @@
 package com.esprit.microservice.cycle_service.service;
 
+import com.esprit.microservice.cycle_service.config.RabbitConfig;
 import com.esprit.microservice.cycle_service.entity.Cycle;
 import com.esprit.microservice.cycle_service.entity.PredictionCycle;
+import com.esprit.microservice.cycle_service.event.PredictionCalculeeEvent;
 import com.esprit.microservice.cycle_service.repository.CycleRepository;
 import com.esprit.microservice.cycle_service.repository.PredictionCycleRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -14,12 +19,18 @@ import java.util.List;
 @Service
 public class CycleService {
 
+    private static final Logger log = LoggerFactory.getLogger(CycleService.class);
+
     private final CycleRepository cycleRepository;
     private final PredictionCycleRepository predictionRepository;
+    private final RabbitTemplate rabbitTemplate;
 
-    public CycleService(CycleRepository cycleRepository, PredictionCycleRepository predictionRepository) {
+    public CycleService(CycleRepository cycleRepository,
+                        PredictionCycleRepository predictionRepository,
+                        RabbitTemplate rabbitTemplate) {
         this.cycleRepository = cycleRepository;
         this.predictionRepository = predictionRepository;
+        this.rabbitTemplate = rabbitTemplate;
     }
 
     public List<Cycle> findAll() { return cycleRepository.findAll(); }
@@ -61,7 +72,18 @@ public class CycleService {
         p.setDateOvulation(ovulation);
         p.setPeriodeFertileDebut(ovulation.minusDays(5));
         p.setPeriodeFertileFin(ovulation.plusDays(1));
-        return predictionRepository.save(p);
+        PredictionCycle saved = predictionRepository.save(p);
+
+        // Communication ASYNCHRONE : on prévient le service de notification
+        try {
+            rabbitTemplate.convertAndSend(RabbitConfig.PREDICTION_QUEUE,
+                    new PredictionCalculeeEvent(idCycle, cycle.getUtilisatriceId(),
+                            prochaine, ovulation));
+            log.info("Message envoyé dans {} pour le cycle {}", RabbitConfig.PREDICTION_QUEUE, idCycle);
+        } catch (Exception e) {
+            log.warn("RabbitMQ indisponible, notification non envoyée : {}", e.getMessage());
+        }
+        return saved;
     }
 
     public PredictionCycle dernierePrediction(Long idCycle) {
