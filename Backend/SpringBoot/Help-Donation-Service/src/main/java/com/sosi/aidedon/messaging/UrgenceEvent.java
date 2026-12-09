@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Événement publié dans Kafka (topic sosi.urgences) quand un utilisateur déclenche un SOS
+ * Événement publié dans RabbitMQ (file urgenceQueue) quand un utilisateur déclenche un SOS
  * ou quand le statut d'une urgence change.
  * Le service de notifications le consomme pour prévenir les contacts (SMS / e-mail / push).
  */

@@ -11,7 +11,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
  *
  * Il s'enregistre dans Eureka, lit sa config depuis le Config Server,
  * est protégé par Keycloak (JWT), appelle le User Service via OpenFeign
- * et publie des événements dans Kafka.
+ * et publie des événements dans RabbitMQ.
  */
 @SpringBootApplication
 @EnableFeignClients

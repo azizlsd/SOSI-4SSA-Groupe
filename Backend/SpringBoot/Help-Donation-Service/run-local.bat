@@ -1,6 +1,6 @@
 @echo off
 rem =====================================================================
-rem  Lance aide-don-service en local (sans Keycloak / Kafka / Eureka)
+rem  Lance aide-don-service en local (sans Keycloak / RabbitMQ / Eureka)
 rem  - utilise PostgreSQL si le port 5432 répond, sinon H2 en mémoire
 rem  - journal : run-log.txt (à côté de ce fichier)
 rem =====================================================================
@@ -38,7 +38,7 @@ set "PROFILE=h2"
 netstat -an | findstr "LISTENING" | findstr ":5432 " >nul && set "PROFILE=default"
 echo PROFIL BD=%PROFILE% >> "%LOG%"
 
-set "ARGS=--sosi.security.enabled=false --sosi.kafka.enabled=false --eureka.client.enabled=false --spring.cloud.config.enabled=false"
+set "ARGS=--sosi.security.enabled=false --sosi.messaging.enabled=false --eureka.client.enabled=false --spring.cloud.config.enabled=false"
 if "%PROFILE%"=="h2" set "ARGS=%ARGS% --spring.profiles.active=h2"
 
 echo.

@@ -23,11 +23,11 @@ spring:
     url: jdbc:postgresql://localhost:5432/sosi_aide_don
     username: postgres
     password: postgres
-sosi:
-  kafka:
-    topics:
-      urgences: sosi.urgences
-      demandes-don: sosi.demandes-don
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
 ```
 
 Le service démarre aussi sans Config Server (`optional:configserver:`).
@@ -47,11 +47,11 @@ de l'utilisateur qui déclenche un SOS. **À aligner avec la personne du User Se
 
 Si le User Service est éteint, le fallback (Circuit Breaker) renvoie `null` et l'alerte part quand même.
 
-## 5. Kafka — événements publiés
+## 5. RabbitMQ — événements publiés
 
-| Topic | Quand | Contenu |
+| File (queue) | Quand | Contenu |
 |---|---|---|
-| `sosi.urgences` | SOS déclenché / statut changé | userId, nom, message, position + lien Google Maps, liste des contacts |
-| `sosi.demandes-don` | demande créée / statut changé | type, région, groupe, urgence, liste des donneurs compatibles |
+| `urgenceQueue` | SOS déclenché / statut changé | userId, nom, message, position + lien Google Maps, liste des contacts |
+| `demandeDonQueue` | demande créée / statut changé | type, région, groupe, urgence, liste des donneurs compatibles |
 
-Le service de notifications (Symfony ou autre) n'a qu'à consommer ces topics.
+Le service de notifications (Symfony ou autre) n'a qu'à écouter ces files (`@RabbitListener(queues = "urgenceQueue")`). Messages en JSON, comme dans le service Cycle menstruel.

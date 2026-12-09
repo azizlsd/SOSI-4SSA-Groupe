@@ -29,7 +29,7 @@ import java.util.List;
 /**
  * Alertes d'urgence (bouton SOS).
  * Scénario : l'utilisateur déclenche un SOS -> enregistrement en base -> récupération de son nom
- * auprès du User Service (Feign) -> publication d'un événement Kafka avec ses contacts et sa position
+ * auprès du User Service (Feign) -> publication d'un événement RabbitMQ avec ses contacts et sa position
  * -> le service de notifications prévient les contacts.
  */
 @Service

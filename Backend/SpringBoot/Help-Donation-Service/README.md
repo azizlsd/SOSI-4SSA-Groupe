@@ -11,7 +11,7 @@ Ce microservice accompagne les personnes en situation de handicap ou de détress
 | Swagger | http://localhost:8084/swagger-ui.html |
 
 ## Stack
-Spring Boot 3.3 · Java 17 · Spring Data JPA + PostgreSQL · Spring Security OAuth2 Resource Server (Keycloak / JWT) · Eureka Client · Config Client · OpenFeign + Resilience4j · Apache Kafka · Swagger (springdoc) · Docker
+Spring Boot 3.3 · Java 17 · Spring Data JPA + PostgreSQL · Spring Security OAuth2 Resource Server (Keycloak / JWT) · Eureka Client · Config Client · OpenFeign + Resilience4j · RabbitMQ · Swagger (springdoc) · Docker
 
 ## Architecture du code
 ```
@@ -22,7 +22,7 @@ com.sosi.aidedon
 ├── service/       Logique métier
 ├── controller/    API REST
 ├── client/        OpenFeign → User Service (+ fallback, propagation du JWT)
-├── messaging/     Producteur Kafka (événements urgences / demandes de don)
+├── messaging/     Producteur RabbitMQ (files urgenceQueue / demandeDonQueue)
 ├── security/      Keycloak : rôles du realm → ROLE_xxx, utilisateur courant
 ├── exception/     Gestion globale des erreurs (ProblemDetail RFC 7807)
 ├── config/        Swagger, données de démonstration
@@ -31,7 +31,7 @@ com.sosi.aidedon
 
 ## Lancer
 
-**A. Seul, avec Docker** (PostgreSQL + Kafka inclus, sécurité désactivée) :
+**A. Seul, avec Docker** (PostgreSQL + RabbitMQ inclus, sécurité désactivée) :
 ```bash
 docker compose up --build
 ```
@@ -39,8 +39,8 @@ docker compose up --build
 **B. Depuis IntelliJ** (PostgreSQL local, base `sosi_aide_don` créée au préalable) :
 ```bash
 mvn spring-boot:run
-# sans Keycloak ni Kafka :
-mvn spring-boot:run -Dspring-boot.run.arguments="--sosi.security.enabled=false --sosi.kafka.enabled=false"
+# sans Keycloak ni RabbitMQ :
+mvn spring-boot:run -Dspring-boot.run.arguments="--sosi.security.enabled=false --sosi.messaging.enabled=false"
 ```
 
 **C. Avec toute l'équipe** : voir `docs/integration-equipe.md` et `docs/docker-compose-equipe.yml`.
@@ -52,7 +52,7 @@ mvn spring-boot:run -Dspring-boot.run.arguments="--sosi.security.enabled=false -
 | Méthode | URL | Rôle |
 |---|---|---|
 | GET/POST/PUT/DELETE | `/api/aide-don/contacts` | gérer mes contacts d'urgence (5 au maximum) |
-| POST | `/api/aide-don/urgences` | **déclencher un SOS** → Kafka |
+| POST | `/api/aide-don/urgences` | **déclencher un SOS** → RabbitMQ |
 | GET | `/api/aide-don/urgences/mes` | historique de mes alertes |
 | GET | `/api/aide-don/urgences/actives` | alertes à traiter (admin) |
 | PATCH | `/api/aide-don/urgences/{id}/statut` | annuler (utilisateur) ou prendre en charge / clôturer (admin) |
@@ -62,7 +62,7 @@ mvn spring-boot:run -Dspring-boot.run.arguments="--sosi.security.enabled=false -
 | GET | `/api/aide-don/centres?region=` | centres (public) |
 | GET | `/api/aide-don/centres/proches?lat=&lon=&rayonKm=` | **centres les plus proches** (géolocalisation) |
 | POST/PUT/DELETE | `/api/aide-don/centres` | gérer les centres (admin) |
-| POST | `/api/aide-don/demandes` | **demande de don** → alerte les donneurs compatibles via Kafka |
+| POST | `/api/aide-don/demandes` | **demande de don** → alerte les donneurs compatibles via RabbitMQ |
 | GET | `/api/aide-don/demandes?type=&statut=&region=` | recherche, les plus urgentes d'abord |
 | GET | `/api/aide-don/statistiques` | tableau de bord (admin) |
 

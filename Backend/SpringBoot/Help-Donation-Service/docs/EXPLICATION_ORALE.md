@@ -6,8 +6,8 @@
 
 ## 1. « Présente ton microservice en 30 secondes »
 > Je m'occupe du service **Aide & Don** de SOSI. Il a deux volets :
-> 1. **Aide** : l'utilisateur enregistre ses contacts d'urgence. Quand il appuie sur SOS, on enregistre l'alerte avec sa position GPS et on publie un événement Kafka qui permet de prévenir ses contacts.
-> 2. **Don** : on gère les donneurs de sang et d'organes, les centres de don et les demandes de don. Quand une demande de sang est créée, le service trouve **automatiquement les donneurs compatibles** de la région et les alerte via Kafka.
+> 1. **Aide** : l'utilisateur enregistre ses contacts d'urgence. Quand il appuie sur SOS, on enregistre l'alerte avec sa position GPS et on publie un événement RabbitMQ qui permet de prévenir ses contacts.
+> 2. **Don** : on gère les donneurs de sang et d'organes, les centres de don et les demandes de don. Quand une demande de sang est créée, le service trouve **automatiquement les donneurs compatibles** de la région et les alerte via RabbitMQ.
 >
 > C'est un microservice Spring Boot avec sa propre base PostgreSQL. Il s'enregistre dans Eureka, lit sa config depuis le Config Server, est protégé par Keycloak et communique avec le User Service en OpenFeign.
 
@@ -36,7 +36,7 @@ C'est le principe *Database per service* : chaque microservice est autonome. On 
 ## 6. « Comment ton service communique avec les autres ? » (2 façons)
 | | Synchrone | Asynchrone |
 |---|---|---|
-| Techno | **OpenFeign** (REST) | **Kafka** |
+| Techno | **OpenFeign** (REST) | **RabbitMQ** |
 | Fichier | `client/UserClient.java` | `messaging/AideDonEventPublisher.java` |
 | Exemple | récupérer le nom de l'utilisateur qui fait un SOS | publier « SOS déclenché » et « nouvelle demande de don » |
 | Pourquoi | on a besoin de la réponse tout de suite | on ne veut pas attendre : le service de notifications traite l'événement à son rythme |
@@ -44,10 +44,10 @@ C'est le principe *Database per service* : chaque microservice est autonome. On 
 - Feign trouve le User Service **via Eureka** (le nom `user-service`, pas d'IP en dur). Ça permet le load balancing.
 - `FeignTokenRelayConfig` **retransmet le JWT** au User Service pour qu'il accepte la requête.
 - **Circuit Breaker (Resilience4j)** : si le User Service est en panne, `UserClientFallback` répond à sa place. **Une urgence ne doit jamais être bloquée** parce qu'un autre service est tombé.
-- Kafka : la clé du message = l'id. Les événements d'une même urgence vont donc dans la même partition, dans l'ordre.
+- RabbitMQ : le message (JSON) est déposé dans une **file durable** (`urgenceQueue`, `demandeDonQueue`). Il y reste jusqu'à ce que le service de notifications le lise, même s'il était éteint au moment de l'envoi. C'est le même outil que les autres services de l'équipe.
 
 ## 7. « Quelle technologie avancée as-tu utilisée ? »
-1. **Kafka** : messagerie asynchrone par événements.
+1. **RabbitMQ** : messagerie asynchrone par files de messages.
 2. **Géolocalisation** : `util/GeoUtils.java`, formule de **Haversine**, pour calculer la distance entre deux points GPS sur la sphère terrestre. Elle sert à `GET /centres/proches` (centres triés du plus proche au plus loin) et au lien Google Maps envoyé aux contacts.
 3. **Compatibilité sanguine** : `entity/enums/GroupeSanguin.java`. Par exemple, O- est donneur universel et AB+ receveur universel. Elle sert à trouver automatiquement les bons donneurs.
 4. **Resilience4j** : la tolérance aux pannes.
@@ -58,7 +58,7 @@ C'est le principe *Database per service* : chaque microservice est autonome. On 
 2. La date, l'heure et le statut `EN_ATTENTE` sont fixés **par le serveur**, pour qu'on ne puisse pas les falsifier.
 3. L'alerte est enregistrée en base.
 4. On récupère les contacts de l'utilisateur, puis son nom via Feign.
-5. On publie un `UrgenceEvent` dans le topic `sosi.urgences`.
+5. On publie un `UrgenceEvent` dans la file `urgenceQueue`.
 6. On répond `201 Created` avec le nombre de contacts prévenus.
 
 Le cycle de vie du statut (`StatutUrgence.peutPasserA`) : EN_ATTENTE → EN_COURS → TRAITEE, ou ANNULEE. Une alerte traitée ne peut pas revenir en arrière (réponse 409 Conflict). L'utilisateur peut seulement annuler sa fausse alerte, l'admin peut la prendre en charge.
@@ -76,7 +76,7 @@ Le cycle de vie du statut (`StatutUrgence.peutPasserA`) : EN_ATTENTE → EN_COUR
 404 ressource introuvable · 400 validation (avec la liste des champs fautifs) · 409 conflit · 403 accès refusé.
 
 ## 11. « Comment tu testes ? »
-- `mvn test` lance les tests unitaires JUnit 5 + Mockito. Ils couvrent la compatibilité sanguine, le délai de 56 jours, les transitions de statut, la distance GPS, et vérifient que la création d'une demande publie bien l'événement Kafka avec les bons donneurs.
+- `mvn test` lance les tests unitaires JUnit 5 + Mockito. Ils couvrent la compatibilité sanguine, le délai de 56 jours, les transitions de statut, la distance GPS, et vérifient que la création d'une demande publie bien l'événement RabbitMQ avec les bons donneurs.
 - Swagger : `http://localhost:8084/swagger-ui.html`, bouton *Authorize* pour coller le token Keycloak.
 - `requests.http` : scénarios prêts à lancer.
 
@@ -85,5 +85,5 @@ Le cycle de vie du statut (`StatutUrgence.peutPasserA`) : EN_ATTENTE → EN_COUR
 - **`@Transactional(readOnly = true)` ?** Une transaction en lecture seule : Hibernate ne vérifie pas les modifications, c'est plus rapide.
 - **Pourquoi je n'appelle pas `save()` dans `modifier()` ?** L'entité est « managée » dans la transaction : Hibernate détecte les changements (*dirty checking*) et fait l'UPDATE tout seul au commit.
 - **`open-in-view: false` ?** La session Hibernate est fermée à la fin du service. Ça évite des requêtes cachées dans le contrôleur.
-- **Si Kafka est en panne ?** L'alerte est quand même enregistrée en base. L'erreur est journalisée (`max.block.ms: 3000` évite de bloquer l'utilisateur).
+- **Si RabbitMQ est en panne ?** L'alerte est quand même enregistrée en base. L'erreur est journalisée (`try/catch` + `connection-timeout: 3s` évite de bloquer l'utilisateur).
 - **Comment la gateway trouve ton service ?** `uri: lb://aide-don-service`. `lb` = load balancer, qui demande à Eureka les instances disponibles.

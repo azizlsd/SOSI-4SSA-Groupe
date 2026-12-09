@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Tests unitaires des règles métier pures (aucune base ni Kafka nécessaire). */
+/** Tests unitaires des règles métier pures (aucune base ni RabbitMQ nécessaire). */
 class ReglesMetierTest {
 
     @Test

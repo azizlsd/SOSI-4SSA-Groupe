@@ -13,7 +13,7 @@ Il a deux rôles :
 1. **L'aide d'urgence** : une personne en détresse déclenche un **SOS géolocalisé**, et ses **contacts d'urgence** sont prévenus.
 2. **Le don** de sang et d'organes : des **donneurs** s'inscrivent, des **demandes de don** sont publiées, et le service trouve automatiquement les donneurs **compatibles** dans la région. Il gère aussi les **centres de don**.
 
-Techniquement : Spring Boot 3, Java 17, JPA avec sa **propre base**, sécurisé par **Keycloak**. Il s'enregistre dans **Eureka**, lit sa config depuis le **Config Server**, appelle le **User Service** en synchrone avec **OpenFeign** et envoie des événements en asynchrone avec **Kafka**. »
+Techniquement : Spring Boot 3, Java 17, JPA avec sa **propre base**, sécurisé par **Keycloak**. Il s'enregistre dans **Eureka**, lit sa config depuis le **Config Server**, appelle le **User Service** en synchrone avec **OpenFeign** et envoie des événements en asynchrone avec **RabbitMQ**. »
 
 ---
 
@@ -26,10 +26,10 @@ R : C'est une architecture en couches :
 - `service` : la **logique métier** (règles, validations).
 - `controller` : l'**API REST**, reçoit les requêtes HTTP.
 - `dto` : les objets échangés avec le client (requêtes et réponses).
-- À côté : `client` (Feign), `messaging` (Kafka), `security` (Keycloak), `exception` (gestion des erreurs).
+- À côté : `client` (Feign), `messaging` (RabbitMQ), `security` (Keycloak), `exception` (gestion des erreurs).
 
 **Q : Suis le chemin d'une requête, par exemple « créer une demande de don ».**
-R : `POST /api/aide-don/demandes` → `DemandeDonController.creer()` → `@Valid` vérifie le JSON → `DemandeDonService.creer()` valide les règles métier → `repository.save()` en base → recherche des donneurs compatibles → publication d'un événement Kafka → on renvoie un `DemandeDonResponse` avec le code **201 Created**.
+R : `POST /api/aide-don/demandes` → `DemandeDonController.creer()` → `@Valid` vérifie le JSON → `DemandeDonService.creer()` valide les règles métier → `repository.save()` en base → recherche des donneurs compatibles → publication d'un événement RabbitMQ → on renvoie un `DemandeDonResponse` avec le code **201 Created**.
 📂 `controller/DemandeDonController.java` puis `service/DemandeDonService.java`
 
 **Q : Pourquoi des DTO au lieu de renvoyer directement l'entité ?**
@@ -117,7 +117,7 @@ R : `GET /api/aide-don/centres/proches?lat=..&lon=..&rayonKm=..`. Je calcule la 
 📂 `util/GeoUtils.java`, `service/CentreDonService.proches()`
 
 **Q : Que se passe-t-il quand quelqu'un déclenche un SOS ?**
-R : 1) L'urgence est enregistrée (date, heure, position GPS, statut EN_ATTENTE). 2) On récupère ses contacts d'urgence. 3) On demande son nom au **User Service** (Feign). 4) On publie un événement **Kafka** avec le message, les contacts et un **lien Google Maps**. 5) Le service de notifications peut prévenir les contacts.
+R : 1) L'urgence est enregistrée (date, heure, position GPS, statut EN_ATTENTE). 2) On récupère ses contacts d'urgence. 3) On demande son nom au **User Service** (Feign). 4) On publie un événement **RabbitMQ** avec le message, les contacts et un **lien Google Maps**. 5) Le service de notifications peut prévenir les contacts.
 📂 `service/UrgenceService.declencher()`
 
 **Q : À quoi sert `@Transactional` ? Et `readOnly = true` ?**
@@ -166,14 +166,14 @@ R : Oui ! Le convertisseur Keycloak était déclaré `@Bean`. Comme c'est un `Co
 **Q : Ton service communique avec qui, et comment ?**
 R : Deux façons :
 - **Synchrone avec OpenFeign** → le **User Service**, pour récupérer le nom de l'utilisateur. Feign trouve son adresse grâce à **Eureka** (par son nom, pas son URL).
-- **Asynchrone avec Kafka** → j'envoie des événements dans les topics `sosi.urgences` et `sosi.demandes-don`. Le service de notifications les consomme.
+- **Asynchrone avec RabbitMQ** → j'envoie des événements dans les files `urgenceQueue` et `demandeDonQueue` (messages en JSON). Le service de notifications les consomme.
 📂 `client/UserClient.java`, `messaging/AideDonEventPublisher.java`
 
 **Q : Quelle différence entre synchrone et asynchrone ?**
 R : **Synchrone** : j'appelle et **j'attends la réponse** (si l'autre est en panne, j'ai un problème). **Asynchrone** : je dépose un message et je continue, le consommateur le traite quand il peut. Les services ne dépendent pas l'un de l'autre.
 
-**Q : Pourquoi Kafka pour le SOS ?**
-R : L'alerte ne doit **jamais être bloquée**. L'urgence est d'abord enregistrée en base, puis l'événement part dans Kafka. Si Kafka est en panne, on écrit l'erreur dans les logs, mais l'utilisateur reçoit quand même sa réponse.
+**Q : Pourquoi l'asynchrone (RabbitMQ) pour le SOS ?**
+R : L'alerte ne doit **jamais être bloquée**. L'urgence est d'abord enregistrée en base, puis l'événement part dans RabbitMQ. Si RabbitMQ est en panne, on écrit l'erreur dans les logs, mais l'utilisateur reçoit quand même sa réponse.
 
 **Q : Et si le User Service est en panne ?**
 R : **Circuit Breaker Resilience4j** + un **fallback** (`UserClientFallback`) : au lieu de planter, on renvoie `null` et le SOS part avec le nom « Utilisateur SOSI ». J'ai aussi un `try/catch` de sécurité dans `recupererNomUtilisateur()`.
@@ -181,8 +181,11 @@ R : **Circuit Breaker Resilience4j** + un **fallback** (`UserClientFallback`) : 
 **Q : Le User Service accepte ta requête Feign alors qu'il est sécurisé ?**
 R : Oui : `FeignTokenRelayConfig` **propage le token JWT** de l'utilisateur dans l'appel Feign (intercepteur qui ajoute `Authorization: Bearer`).
 
-**Q : Pourquoi la clé du message Kafka est l'id ?**
-R : Tous les événements d'une même urgence vont dans la **même partition** → ils sont lus **dans l'ordre** (créée, puis en cours, puis traitée). Les topics ont 3 partitions.
+**Q : C'est quoi une file (queue) durable ?**
+R : `new Queue("urgenceQueue", true)` : la file survit à un redémarrage de RabbitMQ. Les messages y attendent jusqu'à ce que le service de notifications les lise, même s'il était éteint au moment de l'envoi.
+
+**Q : Pourquoi RabbitMQ et pas RabbitMQ ?**
+R : C'est l'outil choisi par toute l'équipe (le service Cycle menstruel l'utilise aussi), donc un seul broker pour tout le projet. Et pour envoyer des alertes à traiter une fois, une file de messages RabbitMQ est le plus simple.
 
 ---
 
@@ -211,7 +214,7 @@ R : Un build **en 2 étapes (multi-stage)** :
 📂 `Dockerfile`
 
 **Q : Et docker-compose ?**
-R : Il lance plusieurs conteneurs ensemble : **PostgreSQL**, **Kafka** et mon service, avec les variables d'environnement et un **volume** pour garder les données de la base. Pour l'équipe : `docs/docker-compose-equipe.yml`.
+R : Il lance plusieurs conteneurs ensemble : **PostgreSQL**, **RabbitMQ** et mon service, avec les variables d'environnement et un **volume** pour garder les données de la base. Pour l'équipe : `docs/docker-compose-equipe.yml`.
 
 ---
 
@@ -220,7 +223,7 @@ R : Il lance plusieurs conteneurs ensemble : **PostgreSQL**, **Kafka** et mon se
 **Q : Tu as des tests ?**
 R : Oui, **16 tests** JUnit 5 :
 - `ReglesMetierTest` : compatibilité sanguine, transitions de statut, distance Tunis–Sfax ≈ 230 km.
-- `DonneurServiceTest` et `DemandeDonServiceTest` avec **Mockito** : je remplace le repository par un **mock** pour tester seulement la logique métier, sans base de données. J'utilise un `ArgumentCaptor` pour vérifier l'événement Kafka envoyé.
+- `DonneurServiceTest` et `DemandeDonServiceTest` avec **Mockito** : je remplace le repository par un **mock** pour tester seulement la logique métier, sans base de données. J'utilise un `ArgumentCaptor` pour vérifier l'événement RabbitMQ envoyé.
 Lancement : `mvn test`.
 
 ---

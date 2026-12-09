@@ -26,7 +26,7 @@ import java.util.List;
 /**
  * Demandes de don de sang / d'organes.
  * À la création : validation métier, recherche automatique des donneurs compatibles
- * dans la région, puis publication d'un événement Kafka pour les alerter.
+ * dans la région, puis publication d'un événement RabbitMQ pour les alerter.
  */
 @Service
 @Transactional

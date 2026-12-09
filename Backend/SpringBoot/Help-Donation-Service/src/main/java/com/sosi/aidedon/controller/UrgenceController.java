@@ -29,7 +29,7 @@ public class UrgenceController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Déclencher un SOS", description = "Enregistre l'alerte et prévient les contacts via Kafka")
+    @Operation(summary = "Déclencher un SOS", description = "Enregistre l'alerte et prévient les contacts via RabbitMQ")
     public UrgenceResponse declencher(@Valid @RequestBody UrgenceRequest req) {
         return service.declencher(currentUser.id(), req);
     }

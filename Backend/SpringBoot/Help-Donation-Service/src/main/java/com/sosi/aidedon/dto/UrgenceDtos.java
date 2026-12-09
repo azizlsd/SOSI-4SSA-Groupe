@@ -35,7 +35,7 @@ public final class UrgenceDtos {
             Double latitude,
             Double longitude,
             StatutUrgence statut,
-            /** Nombre de contacts d'urgence prévenus via Kafka. */
+            /** Nombre de contacts d'urgence prévenus via RabbitMQ. */
             int contactsPrevenus
     ) {
         public static UrgenceResponse from(Urgence u, int contactsPrevenus) {

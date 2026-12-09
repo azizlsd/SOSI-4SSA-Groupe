@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Événement publié dans Kafka (topic sosi.demandes-don) à la création d'une demande de don.
+ * Événement publié dans RabbitMQ (file demandeDonQueue) à la création d'une demande de don.
  * Contient la liste des donneurs compatibles à contacter dans la région.
  */
 public record DemandeDonEvent(

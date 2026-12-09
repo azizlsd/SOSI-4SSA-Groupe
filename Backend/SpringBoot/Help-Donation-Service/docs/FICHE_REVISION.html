@@ -65,8 +65,8 @@
     <tr><td>Config Server</td><td>Configuration centralisée pour toute l'équipe</td></tr>
     <tr><td>OpenFeign</td><td>Demande le nom de l'utilisateur au User Service</td></tr>
     <tr><td>Circuit Breaker</td><td>Si le User Service est en panne, le SOS part quand même</td></tr>
-    <tr><td>Kafka</td><td>Envoie les messages « SOS déclenché » et « nouvelle demande » au service de notifications</td></tr>
-    <tr><td>Docker</td><td>Lance le service, la base et Kafka avec une seule commande</td></tr>
+    <tr><td>RabbitMQ</td><td>Envoie les messages « SOS déclenché » et « nouvelle demande » au service de notifications</td></tr>
+    <tr><td>Docker</td><td>Lance le service, la base et RabbitMQ avec une seule commande</td></tr>
     <tr><td>JUnit + Mockito</td><td>16 tests qui vérifient les règles</td></tr>
   </table>
 
@@ -81,7 +81,7 @@
 
   <div class="key">
     <b>La phrase à retenir</b>
-    « Mon service gère les SOS et les dons. Il a sa propre base, il est sécurisé par Keycloak, il s'inscrit dans Eureka, il parle au User Service avec Feign et il envoie des messages avec Kafka. »
+    « Mon service gère les SOS et les dons. Il a sa propre base, il est sécurisé par Keycloak, il s'inscrit dans Eureka, il parle au User Service avec Feign et il envoie des messages avec RabbitMQ. »
   </div>
 
 </div>

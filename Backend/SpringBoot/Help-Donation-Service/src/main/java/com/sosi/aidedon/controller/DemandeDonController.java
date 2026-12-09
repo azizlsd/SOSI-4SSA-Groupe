@@ -31,7 +31,7 @@ public class DemandeDonController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Publier une demande de don",
-            description = "Alerte automatiquement (Kafka) les donneurs compatibles de la région")
+            description = "Alerte automatiquement (RabbitMQ) les donneurs compatibles de la région")
     public DemandeDonResponse creer(@Valid @RequestBody DemandeDonRequest req) {
         return service.creer(currentUser.id(), req);
     }

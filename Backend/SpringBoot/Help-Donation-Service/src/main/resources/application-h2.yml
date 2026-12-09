@@ -10,12 +10,18 @@ spring:
     hibernate:
       ddl-auto: create-drop
 
-# En démo locale : pas de Keycloak, Kafka, Eureka ni Config Server
+# En démo locale : pas de Keycloak, RabbitMQ, Eureka ni Config Server
 sosi:
   security:
     enabled: false
-  kafka:
+  messaging:
     enabled: false
 eureka:
   client:
     enabled: false
+
+# RabbitMQ n'est pas lancé en local : on ne le compte pas dans /actuator/health
+management:
+  health:
+    rabbit:
+      enabled: false
